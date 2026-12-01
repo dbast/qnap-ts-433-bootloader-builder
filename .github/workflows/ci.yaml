@@ -47,7 +47,7 @@ jobs:
     name: Fetch drand beacon
     if: github.event_name != 'workflow_dispatch' || inputs.release_tag == ''
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
+    timeout-minutes: 5
     outputs:
       beacon: ${{ steps.fetch.outputs.beacon }}
     steps:

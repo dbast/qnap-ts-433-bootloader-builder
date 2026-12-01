@@ -271,21 +271,30 @@ nar-hash:
 	nar_hash "$(DIR)"
 
 # Print the latest drand beacon round as compact JSON on stdout.
-# Two independent relays must agree on round, randomness and signature.
-# Retried: the two fetches can straddle a 30s round flip.
+# Two independent relays must agree on round, randomness and signature. They
+# are fetched concurrently so their responses land close together; a 30s round
+# flip can still fall between them, and the relays can lag each other by a few
+# seconds after a flip, so the pair is retried at a spacing longer than that
+# lag before giving up.
 drand-beacon:
-	@for i in 1 2 3; do \
-	  a=$$(curl -fsSL --retry 3 https://api.drand.sh/public/latest); \
-	  b=$$(curl -fsSL --retry 3 https://drand.cloudflare.com/public/latest); \
-	  if [[ "$$(jq -r .round <<<"$$a")" == "$$(jq -r .round <<<"$$b")" \
-	     && "$$(jq -r .randomness <<<"$$a")" == "$$(jq -r .randomness <<<"$$b")" \
-	     && "$$(jq -r .signature <<<"$$a")" == "$$(jq -r .signature <<<"$$b")" ]]; then \
-	    jq -c '{round, randomness, signature}' <<<"$$a"; \
+	@tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
+	for i in 1 2 3 4 5; do \
+	  curl -fsSL --retry 3 -o "$$tmpdir/api" https://api.drand.sh/public/latest & pa=$$!; \
+	  curl -fsSL --retry 3 -o "$$tmpdir/cf" https://drand.cloudflare.com/public/latest & pb=$$!; \
+	  ra=0; rb=0; wait $$pa || ra=$$?; wait $$pb || rb=$$?; \
+	  if [[ $$ra -eq 0 && $$rb -eq 0 \
+	     && "$$(jq -r .round "$$tmpdir/api")" == "$$(jq -r .round "$$tmpdir/cf")" \
+	     && "$$(jq -r .randomness "$$tmpdir/api")" == "$$(jq -r .randomness "$$tmpdir/cf")" \
+	     && "$$(jq -r .signature "$$tmpdir/api")" == "$$(jq -r .signature "$$tmpdir/cf")" ]]; then \
+	    jq -c '{round, randomness, signature}' "$$tmpdir/api"; \
 	    exit 0; \
 	  fi; \
-	  sleep 2; \
+	  if [[ $$i -lt 5 ]]; then \
+	    echo "drand relays unavailable or disagree; retrying (attempt $$i/5)" >&2; \
+	    sleep 10; \
+	  fi; \
 	done; \
-	echo "drand relays disagree" >&2; \
+	echo "drand relays unavailable or disagree after 5 attempts" >&2; \
 	exit 1
 
 # Usage: make freshness [DRAND_BEACON='{"round":N,"randomness":"..","signature":".."}']
