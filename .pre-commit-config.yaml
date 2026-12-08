@@ -50,7 +50,7 @@ repos:
         additional_dependencies:
           - mdformat-gfm==1.0.0
   - repo: https://github.com/google/keep-sorted
-    rev: 167f8ca836e2a3639087849ce0a2f702f8835f88  # frozen: v0.11.0
+    rev: d1b8264a6fc98800ba7848a806f4e95b349465fe  # frozen: v0.11.1
     hooks:
       - id: keep-sorted
   - repo: https://github.com/crate-ci/typos
