@@ -185,6 +185,8 @@ repository's Python on every pull request, every push to `main`, and monthly.
 
 ## Flashing
 
+### Maskrom
+
 With the NAS in maskrom mode and `rkdeveloptool` installed on a host, select its model and flash the matching image:
 
 ```sh
@@ -196,6 +198,22 @@ rkdeveloptool rd                                    # reset
 ```
 
 See above links for the maskrom jumper procedure.
+
+### Updating from Linux
+
+If the NAS already boots this U-Boot, update it from Linux on the NAS. Verify
+the image fits in writable space from sector 64 (32 KiB) without overlapping GPT
+metadata or a partition. Back up the bootloader and have maskrom recovery ready.
+
+```sh
+IMAGE=artifacts/u-boot-rockchip-ts433.bin  # or u-boot-rockchip-ts233.bin
+EMMC=/dev/mmcblk0  # verified whole eMMC device, not p1, boot0, or boot1
+BYTES=$(stat -Lc %s "$IMAGE") && [ "$BYTES" -gt 0 ] &&
+  sudo dd if="$IMAGE" of="$EMMC" bs=512 seek=64 conv=notrunc,fsync &&
+  sudo cmp -n "$BYTES" "$IMAGE" "$EMMC" 0 32768
+```
+
+Reboot only if the write and read-back check succeed.
 
 ### Checking the installed version
 
