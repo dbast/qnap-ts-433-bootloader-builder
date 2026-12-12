@@ -7,11 +7,11 @@ wget https://deb.debian.org/debian/dists/trixie/main/installer-arm64/current/ima
 INITRD_UNPACK="initrd-unpack"
 mkdir -p "${INITRD_UNPACK}"
 (
-    cd "${INITRD_UNPACK}"
-    gzip -dc "../initrd.gz" | cpio -id --quiet
-    cp "../preseed.cfg" "./preseed.cfg"
-    rm "../initrd.gz"
-    find . | cpio -H newc -o --quiet | gzip -c > "../initrd.gz"
+	cd "${INITRD_UNPACK}"
+	gzip -dc "../initrd.gz" | cpio -id --quiet
+	cp "../preseed.cfg" "./preseed.cfg"
+	rm "../initrd.gz"
+	find . | cpio -H newc -o --quiet | gzip -c >"../initrd.gz"
 )
 
 echo "Initrd repacked successfully"
