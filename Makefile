@@ -318,6 +318,15 @@ freshness:
 
 package:
 	test -s $(ARTIFACTS_DIR)/sbom.cdx.json || { echo "Run make build-u-boot-tf-a before packaging" >&2; exit 1; }
+	jq -e --arg version "$(VERSION)" \
+	  '.metadata.component | .type == "firmware" and .version == $$version' \
+	  $(ARTIFACTS_DIR)/sbom.cdx.json >/dev/null || { echo "Rebuild firmware for $(VERSION) before packaging" >&2; exit 1; }
+	for model in $(QNAP_MODELS); do \
+	  image=$(ARTIFACTS_DIR)/u-boot-rockchip-$$model.bin; \
+	  test -s "$$image" && test -s "$$image.sha256" || { echo "Missing $$image or its checksum" >&2; exit 1; }; \
+	done
+	sed 's/^bundle_version=.*/bundle_version="$(VERSION)"/' flash.sh > $(ARTIFACTS_DIR)/flash.sh
+	chmod 755 $(ARTIFACTS_DIR)/flash.sh
 	mkdir -p $(DIST_DIR)
 	rm -f $(ZIP_PATH)
 	find $(ARTIFACTS_DIR) -type f -exec touch -t $(TOUCH_TS) {} +

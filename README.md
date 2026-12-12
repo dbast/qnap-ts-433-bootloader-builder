@@ -216,9 +216,23 @@ See above links for the maskrom jumper procedure.
 
 ### Updating from Linux
 
-If the NAS already boots this U-Boot, update it from Linux on the NAS. Verify
-the image fits in writable space from sector 64 (32 KiB) without overlapping GPT
-metadata or a partition. Back up the bootloader and have maskrom recovery ready.
+If the NAS already boots this project's U-Boot, run `flash.sh` from the
+[verified release bundle](#release-verification) on the NAS. Back up the bootloader
+and have maskrom recovery ready before flashing. Verify that the image fits from
+sector 64 (32 KiB) without overlapping GPT metadata or a partition.
+
+```sh
+cd artifacts
+sudo ./flash.sh
+```
+
+The script detects the NAS model, shows both versions, and refuses older release
+tags. It checks the target against Linux's partition map; verify GPT metadata
+separately. Type `flash` to confirm the displayed `dd` command. After a successful
+`cmp` read-back, run `sudo systemctl reboot` when ready.
+
+For a manual update, verify the image fits without overlapping partition table
+metadata or a partition, and verify the target eMMC device before writing:
 
 ```sh
 IMAGE=artifacts/u-boot-rockchip-ts433.bin  # or u-boot-rockchip-ts233.bin
