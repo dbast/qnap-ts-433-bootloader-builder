@@ -19,6 +19,7 @@ BUILD_DIR := .build
 DDR_BIN := rk3568_ddr_1560MHz_v1.26.bin
 DDR_BIN_PATH := bin/rk35/$(DDR_BIN)
 STAGED_DDR_BIN := $(BUILD_DIR)/$(DDR_BIN)
+BUILD_SBOM := $(BUILD_DIR)/sbom.cdx.json
 
 # Version embedded in U-Boot and used for naming the release bundle
 VERSION := $(shell git describe --tags --always --dirty)
@@ -135,15 +136,18 @@ build-u-boot:
 	    done \
 	  '
 	mkdir -p $(ARTIFACTS_DIR)
+	rm -f $(ARTIFACTS_DIR)/sbom.cdx.json
 	cp $(UBOOT_DIR)/u-boot-rockchip-*.b* $(ARTIFACTS_DIR)/
 
 build-u-boot-tf-a:
+	mkdir -p $(BUILD_DIR)
 	docker run --rm \
 	  --platform=linux/arm64 \
 	  -v $$PWD:/src \
 	  -e SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) \
 	  $(DOCKER_IMAGE) \
-	  bash -exc '\
+	  bash -o pipefail -exc '\
+	    python3 sbom.py stamp "$(BUILD_COMMIT)" "$(VERSION)" "$(BUILDER_URL)" > "$(BUILD_SBOM)" && \
 	    cd $(UBOOT_DIR) && \
 	    export BL31=../$(ATF_BL31) && \
 	    export ROCKCHIP_TPL=../$(STAGED_DDR_BIN) && \
@@ -156,12 +160,13 @@ build-u-boot-tf-a:
 	      scripts/config --set-str SPL_OF_LIST "rockchip/rk3568-qnap-$${model}" && \
 	      make olddefconfig && \
 	      make LOCALVERSION=-builder-$(VERSION) BUILD_TAG=$(BUILD_COMMIT) && \
+	      python3 ../sbom.py embed u-boot-rockchip.bin "../$(BUILD_SBOM)" && \
 	      mv u-boot-rockchip.bin "u-boot-rockchip-$${model}.bin" && \
-	      sha256sum "u-boot-rockchip-$${model}.bin" | tee "u-boot-rockchip-$${model}.bin.sha256"; \
+	      sha256sum "u-boot-rockchip-$${model}.bin" | tee "u-boot-rockchip-$${model}.bin.sha256" || exit; \
 	    done \
 	  '
 	mkdir -p $(ARTIFACTS_DIR)
-	cp $(UBOOT_DIR)/u-boot-rockchip-*.b* $(ARTIFACTS_DIR)/
+	cp $(UBOOT_DIR)/u-boot-rockchip-*.b* "$(BUILD_SBOM)" $(ARTIFACTS_DIR)/
 
 define NAR_HASH_FUNCTION
 nar_hash() ( \
@@ -312,8 +317,8 @@ freshness:
 	  | tee $(ARTIFACTS_DIR)/DRAND.json
 
 package:
+	test -s $(ARTIFACTS_DIR)/sbom.cdx.json || { echo "Run make build-u-boot-tf-a before packaging" >&2; exit 1; }
 	mkdir -p $(DIST_DIR)
-	cp sbom.cdx.json $(ARTIFACTS_DIR)/
 	rm -f $(ZIP_PATH)
 	find $(ARTIFACTS_DIR) -type f -exec touch -t $(TOUCH_TS) {} +
 	cd $(ARTIFACTS_DIR) && \

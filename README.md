@@ -177,8 +177,23 @@ CPEs, which is what CVE scanners match on:
 grype sbom:sbom.cdx.json
 ```
 
-The same document is included in the bundle and published as the `sbom.cdx.json`
-release asset.
+The upstream TF-A build adds the full builder commit and a link to that revision
+to the firmware metadata. The version includes `-dirty` for uncommitted builder
+changes. The resulting `sbom.cdx.json` is embedded in both images without growing
+them and included unchanged in the ZIP and as a standalone release asset.
+
+To retrieve the embedded SBOM from Linux on the NAS, replace `/dev/mmcblkX`
+with the whole eMMC device, not a partition:
+
+```sh
+sudo dd if=/dev/mmcblk0 bs=512 skip=16376 count=8 status=none |
+  dd bs=1 skip=48 status=none |
+  LC_ALL=C tr -d '\377' > firmware-sbom.cdx.json
+```
+
+This skips the 48-byte header and removes the `0xff` padding without verifying
+the checksum. It reads the currently flashed image, which may not be the one
+used at boot.
 
 GitHub Code Scanning runs Grype against the SBOM and CodeQL against the
 repository's Python on every pull request, every push to `main`, and monthly.

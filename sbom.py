@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""Regenerate the static CycloneDX SBOM from pinned submodules."""
+"""Generate, stamp, or embed the CycloneDX SBOM."""
 
 import json
 import re
+import struct
 import subprocess
 import sys
+from hashlib import sha256
 from pathlib import Path
 from typing import NoReturn
 
 OUTPUT = Path("sbom.cdx.json")
+# Last 4 KiB of padding before the FIT at image offset 0x7f8000.
+SLOT_OFFSET = 0x7F7000
+SLOT_SIZE = 4096
+HEADER = struct.Struct("<8sII32s")  # Magic, version, JSON length, SHA-256
+MAGIC = b"QNAPSBOM"
+VERSION = 1
 COMPONENTS = [
     {
         "path": "u-boot",
@@ -35,6 +43,44 @@ COMPONENTS = [
 
 def fail(message: str) -> NoReturn:
     sys.exit(f"sbom.py: {message}")
+
+
+def stamp(commit: str, version: str, repository: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        fail("expected the full builder commit SHA-1")
+    bom = json.loads(OUTPUT.read_text(encoding="utf-8"))
+    bom.setdefault("metadata", {})["component"] = {
+        "type": "firmware",
+        "name": "QNAP TS-233/TS-433 bootloader",
+        "version": version,
+        "properties": [{"name": "git:commit", "value": commit}],
+        "externalReferences": [{"type": "vcs", "url": f"{repository}/commit/{commit}"}],
+    }
+    print(json.dumps(bom, indent=2))
+
+
+def embed(image_path: Path, sbom_path: Path) -> None:
+    payload = sbom_path.read_bytes()
+    if not 0 < len(payload) <= SLOT_SIZE - HEADER.size:
+        fail("SBOM is empty or too large for the reserved slot")
+    if not image_path.is_file():
+        fail(f"{image_path}: expected a regular image file")
+    with image_path.open("r+b") as image:
+        if image.read(4) != b"RKNS":
+            fail(f"{image_path}: expected a Rockchip v2 loader header")
+        image.seek(SLOT_OFFSET)
+        if (
+            image.read(SLOT_SIZE) != b"\xff" * SLOT_SIZE
+            or image.read(4) != b"\xd0\x0d\xfe\xed"
+        ):
+            fail(
+                f"{image_path}: expected an unused SBOM slot immediately before the FIT"
+            )
+        image.seek(SLOT_OFFSET)
+        image.write(
+            HEADER.pack(MAGIC, VERSION, len(payload), sha256(payload).digest())
+            + payload
+        )
 
 
 def makefile_var(path, name):
@@ -121,4 +167,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    args = sys.argv[1:]
+    if not args:
+        main()
+    elif len(args) == 4 and args[0] == "stamp":
+        stamp(args[1], args[2], args[3])
+    elif len(args) == 3 and args[0] == "embed":
+        embed(Path(args[1]), Path(args[2]))
+    else:
+        fail("usage: sbom.py [stamp COMMIT VERSION REPOSITORY | embed IMAGE SBOM]")
