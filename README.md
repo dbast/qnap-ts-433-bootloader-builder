@@ -207,7 +207,7 @@ metadata or a partition. Back up the bootloader and have maskrom recovery ready.
 
 ```sh
 IMAGE=artifacts/u-boot-rockchip-ts433.bin  # or u-boot-rockchip-ts233.bin
-EMMC=/dev/mmcblkX  # verified whole eMMC device, not p1, boot0, or boot1
+EMMC=/dev/mmcblk0  # verified whole eMMC device, not p1, boot0, or boot1
 BYTES=$(stat -Lc %s "$IMAGE") && [ "$BYTES" -gt 0 ] &&
   sudo dd if="$IMAGE" of="$EMMC" bs=512 seek=64 conv=notrunc,fsync &&
   sudo cmp -n "$BYTES" "$IMAGE" "$EMMC" 0 32768
