@@ -28,6 +28,24 @@
   "packageRules": [
     {
       "matchManagers": [
+        "pre-commit"
+      ],
+      "groupName": "pre-commit updates",
+      "schedule": [
+        "before 5am on the first day of the month"
+      ]
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github-actions updates",
+      "schedule": [
+        "before 5am on the first day of the month"
+      ]
+    },
+    {
+      "matchManagers": [
         "git-submodules"
       ],
       "matchPackageNames": [
