@@ -34,6 +34,29 @@ U-Boot provides a shared `qnap-ts433-rk3568_defconfig`; the builder selects the 
 
 ## Usage
 
+### Recovery boot buttons
+
+| At power-on    | Boot action                                                        |
+| -------------- | ------------------------------------------------------------------ |
+| Neither button | Normal boot.                                                       |
+| Hold **Reset** | Scan all USB storage for a bootable device.                        |
+| Hold **Copy**  | Open `extlinux.conf` on an internal GPT partition named `recover`. |
+
+U-Boot turns the green HDD1 LED on steadily when it detects either button.
+This confirms the shortcut was selected, not that boot succeeded. There is
+no added wait to release a button. Reset takes precedence if both are held.
+Neither shortcut saves settings or falls back to the normal boot order.
+
+USB boot skips the global EFI boot manager but still allows EFI boot from USB.
+Use an arm64 bootable stick, such as a `dd`'d grml or NixOS installer ISO.
+
+For Copy, give the recovery partition the GPT partition name `recover` (not
+just a filesystem label). Its partition number does not matter. U-Boot checks
+eMMC first, then the SATA bays, and uses the first matching partition that has
+`/extlinux/extlinux.conf` or `/boot/extlinux/extlinux.conf`. Give that partition
+its own kernel and any required initrd and device tree. The OS or installer
+provisions these files; the firmware uses stock U-Boot commands.
+
 ### Local build (requires Docker)
 
 ```sh
