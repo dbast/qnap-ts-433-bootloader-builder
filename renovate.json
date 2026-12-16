@@ -6,6 +6,12 @@
     "helpers:pinGitHubActionDigests",
     "customManagers:githubActionsVersions"
   ],
+  "customDatasources": {
+    "grml": {
+      "defaultRegistryUrlTemplate": "https://grml.org/download/",
+      "format": "html"
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -17,6 +23,20 @@
         "# renovate: datasource=(?<datasource>[a-z-.]+?) depName=(?<depName>[^\\s]+?)(?: versioning=(?<versioning>[^\\s]+?))?\\s+RKBIN_TOOLS_IMAGE\\s*:?=\\s*[^:\\s]+:(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\\s"
       ],
       "autoReplaceStringTemplate": "# renovate: datasource={{{datasource}}} depName={{{depName}}}{{#if versioning}} versioning={{{versioning}}}{{/if}}\nRKBIN_TOOLS_IMAGE := {{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}\n"
+    },
+    {
+      "customType": "regex",
+      "description": "Propose Grml ISO version updates; the pre-commit hook refreshes the SHA-256 from Grml's checksum list",
+      "managerFilePatterns": [
+        "/^scripts\\/populate-recover\\.sh$/"
+      ],
+      "matchStrings": [
+        "grml_version='(?<currentValue>\\d{4}\\.\\d{2})'"
+      ],
+      "datasourceTemplate": "custom.grml",
+      "depNameTemplate": "grml-small-arm64",
+      "extractVersionTemplate": "^https://download\\.grml\\.org/grml-small-(?<version>\\d{4}\\.\\d{2})-arm64\\.iso$",
+      "versioningTemplate": "regex:^(?<major>\\d{4})\\.(?<minor>\\d{2})$"
     }
   ],
   "git-submodules": {
@@ -26,6 +46,12 @@
     "enabled": true
   },
   "packageRules": [
+    {
+      "matchDatasources": [
+        "custom.grml"
+      ],
+      "automerge": false
+    },
     {
       "matchManagers": [
         "pre-commit"

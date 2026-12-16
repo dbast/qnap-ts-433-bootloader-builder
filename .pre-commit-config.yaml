@@ -72,12 +72,18 @@ repos:
         args: [--no-progress, --persona=auditor, --fix]
   - repo: local
     hooks:
-      - id: sbom
-        name: regenerate SBOM
-        entry: python3 sbom.py
+      - id: grml-pin
+        name: update Grml ISO SHA-256 pin
+        entry: python3 scripts/update-grml-pin.py
         language: system
         pass_filenames: false
-        files: ^(\.gitmodules|Makefile|sbom\.py|sbom\.cdx\.json|rkbin|trusted-firmware-a|u-boot)$
+        files: ^(\.pre-commit-config\.yaml|scripts/(update-grml-pin\.py|populate-recover\.sh)|renovate\.json)$
+      - id: sbom
+        name: regenerate SBOM
+        entry: python3 scripts/sbom.py
+        language: system
+        pass_filenames: false
+        files: ^(\.gitmodules|Makefile|scripts/sbom\.py|sbom\.cdx\.json|rkbin|trusted-firmware-a|u-boot)$
   - repo: meta
     hooks:
       - id: check-hooks-apply

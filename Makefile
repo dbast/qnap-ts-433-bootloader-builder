@@ -93,7 +93,7 @@ spl-loader:
 		apt-get install -y --no-install-recommends python3 && \
 	    tools/ddrbin_tool.py rk3568 tools/ddrbin_param.txt $(DDR_BIN_PATH) && \
 	    tools/boot_merger RKBOOT/RK3568MINIALL.ini && \
-	    python3 ../normalize-rockchip-loader.py rk356x_loader_v1.*.bin && \
+	    python3 ../scripts/normalize-rockchip-loader.py rk356x_loader_v1.*.bin && \
 		sha256sum rk356x_loader_v1.*.bin | tee rk356x_loader_v1.sha256 && \
 	    cp $(DDR_BIN_PATH) /rkbin-src/$(STAGED_DDR_BIN) && \
 	    cp rk356x_loader_v1.* /rkbin-src/$(ARTIFACTS_DIR)/ && \
@@ -149,7 +149,7 @@ build-u-boot-tf-a:
 	  -e SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) \
 	  $(DOCKER_IMAGE) \
 	  bash -o pipefail -exc '\
-	    python3 sbom.py stamp "$(BUILD_COMMIT)" "$(VERSION)" "$(BUILDER_URL)" > "$(BUILD_SBOM)" && \
+	    python3 scripts/sbom.py stamp "$(BUILD_COMMIT)" "$(VERSION)" "$(BUILDER_URL)" > "$(BUILD_SBOM)" && \
 	    cd $(UBOOT_DIR) && \
 	    export BL31=../$(ATF_BL31) && \
 	    export ROCKCHIP_TPL=../$(STAGED_DDR_BIN) && \
@@ -162,7 +162,7 @@ build-u-boot-tf-a:
 	      scripts/config --set-str SPL_OF_LIST "rockchip/rk3568-qnap-$${model}" && \
 	      make olddefconfig && \
 	      make ENV_FILE=$(UBOOT_RECOVERY_ENV) LOCALVERSION=-builder-$(VERSION) BUILD_TAG=$(BUILD_COMMIT) && \
-	      python3 ../sbom.py embed u-boot-rockchip.bin "../$(BUILD_SBOM)" && \
+	      python3 ../scripts/sbom.py embed u-boot-rockchip.bin "../$(BUILD_SBOM)" && \
 	      mv u-boot-rockchip.bin "u-boot-rockchip-$${model}.bin" && \
 	      sha256sum "u-boot-rockchip-$${model}.bin" | tee "u-boot-rockchip-$${model}.bin.sha256" || exit; \
 	    done \
@@ -327,8 +327,9 @@ package:
 	  image=$(ARTIFACTS_DIR)/u-boot-rockchip-$$model.bin; \
 	  test -s "$$image" && test -s "$$image.sha256" || { echo "Missing $$image or its checksum" >&2; exit 1; }; \
 	done
-	sed 's/^bundle_version=.*/bundle_version="$(VERSION)"/' flash.sh > $(ARTIFACTS_DIR)/flash.sh
+	sed 's/^bundle_version=.*/bundle_version="$(VERSION)"/' scripts/flash.sh > $(ARTIFACTS_DIR)/flash.sh
 	chmod 755 $(ARTIFACTS_DIR)/flash.sh
+	install -m 755 scripts/populate-recover.sh $(ARTIFACTS_DIR)/populate-recover.sh
 	mkdir -p $(DIST_DIR)
 	rm -f $(ZIP_PATH)
 	find $(ARTIFACTS_DIR) -type f -exec touch -t $(TOUCH_TS) {} +
