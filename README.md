@@ -99,10 +99,11 @@ cd artifacts
 sudo ./flash.sh
 ```
 
-The script detects the NAS model, shows both versions, and refuses older release
-tags. It checks the target against Linux's partition map; verify GPT metadata
-separately. Type `flash` to confirm the displayed `dd` command. After a successful
-`cmp` read-back, run `sudo systemctl reboot` when ready.
+The script detects the NAS model, shows the full versions of the running and
+bundled U-Boot, and refuses older release tags. It checks the target against
+Linux's partition map; verify GPT metadata separately. Type `flash` to confirm
+the displayed `dd` command. After a successful `cmp` read-back, run
+`sudo systemctl reboot` when ready.
 
 For a manual update, verify the image fits without overlapping partition table
 metadata or a partition, and verify the target eMMC device before writing:
