@@ -7,32 +7,44 @@
 [![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#release-verification)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX%201.6-6f42c1)](sbom.cdx.json)
 
-## Prior work and acknowledgements
-
-This repository is a small helper on top of excellent upstream work. In particular, [Heiko Stübner](https://github.com/mmind) upstreamed support for the RK3568-based QNAP TS-233 and TS-433 in the Linux kernel and U-Boot, which makes it possible to use these devices with mainline software instead of vendor firmware.
-
-For background see:
-
-- Heiko Stübner’s Chemnitzer Linux-Tage 2025 talk slides:
-  https://chemnitzer.linux-tage.de/2025/media/programm/folien/183.pdf
-- Official U-Boot TS-433 board documentation:
-  https://docs.u-boot.org/en/stable/board/qnap/ts433.html
-
-This project provides reproducible, model-specific Rockchip U-Boot images for the QNAP TS-233 and TS-433, reusing that upstream work and using:
-
-- U-Boot (GPL-2.0) as a submodule
-- Trusted Firmware-A (BSD-3-Clause) as a submodule
-- Rockchip rkbin firmware blobs (proprietary, redistributable)
-- A pinned Debian-based Docker build environment
-
-> [!NOTE]
-> This project intentionally uses newer rkbin DDR training firmware blobs than those referenced in the official U-Boot TS-433 documentation. It also integrates a self-built Trusted Firmware-A (BL31) instead of the proprietary rkbin version.
-
-The result is a `u-boot-rockchip-ts233.bin`, a `u-boot-rockchip-ts433.bin`, and a shared updated SPL loader to flash the eMMC via `rkdeveloptool`.
-
-U-Boot provides a shared `qnap-ts433-rk3568_defconfig`; the builder selects the model-specific U-Boot and Linux device trees for each output image.
+Reproducible U-Boot images for the QNAP TS-233 and TS-433, with USB boot and
+button shortcuts for recovery.
 
 ## Usage
+
+### First-time setup
+
+1. **Back up the stock eMMC (optional).** If QTS still boots, enable SSH and use
+   `dd` to read the whole eMMC device, not a partition. Keep the backup off the NAS.
+1. **Get the bootloader.** Download a [release bundle](https://github.com/dbast/qnap-ts-433-bootloader-builder/releases/latest),
+   then [verify and extract it](#release-verification), or [build it yourself](#building).
+1. **Flash U-Boot once.** Use [MaskROM mode and `rkdeveloptool`](#maskrom) to
+   install the image matching your NAS model.
+1. **Boot an ARM64 installer from USB.** Use a bootable stick, such as one
+   written with a Grml or NixOS installer ISO. No button is needed if no earlier
+   boot target succeeds. Hold **Reset** at power-on to force a USB-only scan
+   if another target takes precedence. See the [OS installation guides](#distro-specific-documentation).
+
+### Flashing
+
+Use MaskROM for the initial flash or to recover a NAS that no longer boots.
+For routine upgrades, see [Updating from Linux](#updating-from-linux).
+
+#### Maskrom
+
+Follow the [upstream MaskROM jumper instructions](https://docs.u-boot.org/en/stable/board/qnap/ts433.html#image-installation).
+With the NAS in MaskROM mode and `rkdeveloptool` installed on the host, select
+its model and flash the matching image:
+
+```sh
+cd artifacts/
+MODEL=ts433                                         # or ts233
+rkdeveloptool db rk356x_loader_v1.*.bin             # USB/maskrom loader (from rkbin)
+rkdeveloptool wl 64 "u-boot-rockchip-${MODEL}.bin"  # write U-Boot to eMMC at sector 64
+rkdeveloptool rd                                    # reset
+```
+
+## Recovery and updates
 
 ### Recovery boot buttons
 
@@ -47,8 +59,8 @@ This confirms the shortcut was selected, not that boot succeeded. There is
 no added wait to release a button. Reset takes precedence if both are held.
 Neither shortcut saves settings or falls back to the normal boot order.
 
-USB boot skips the global EFI boot manager but still allows EFI boot from USB.
-Use an arm64 bootable stick, such as a `dd`'d grml or NixOS installer ISO.
+Holding Reset skips the global EFI boot manager but still allows EFI boot
+from USB.
 
 For Copy, give the recovery partition the GPT partition name `recover` (not
 just a filesystem label). Its partition number does not matter. U-Boot checks
@@ -56,6 +68,109 @@ eMMC first, then the SATA bays, and uses the first matching partition that has
 `/extlinux/extlinux.conf` or `/boot/extlinux/extlinux.conf`. Give that partition
 its own kernel and any required initrd and device tree. The OS or installer
 provisions these files; the firmware uses stock U-Boot commands.
+Keep the installed OS first in the normal boot order: the name `recover`
+does not hide `extlinux.conf` from a normal U-Boot scan.
+
+### Populate a Grml recovery partition
+
+The [signed release ZIP](#release-verification) includes
+[`populate-recover.sh`](scripts/populate-recover.sh) for installing Grml Small ARM64
+with key-only SSH. Mount an existing GPT partition named `recover` on an
+internal disk or USB stick, then run:
+
+```sh
+sudo ./populate-recover.sh /mnt/recover ~/.ssh/id_ed25519.pub
+```
+
+Unmount the partition and boot with **Copy** for internal recovery or
+**Reset** for USB. Grml uses DHCP on the connected Ethernet port. Look for
+its lease (default hostname `grml`) and SSH to that IP as `grml`. See the
+script header for prerequisites, HTTPS key sources, and folder-mode testing.
+
+### Updating from Linux
+
+If the NAS already boots this project's U-Boot, run `flash.sh` from the
+[verified release bundle](#release-verification) on the NAS. Back up the bootloader
+and have MaskROM recovery ready before flashing. Verify that the image fits from
+sector 64 (32 KiB) without overlapping GPT metadata or a partition.
+
+```sh
+cd artifacts
+sudo ./flash.sh
+```
+
+The script detects the NAS model, shows both versions, and refuses older release
+tags. It checks the target against Linux's partition map; verify GPT metadata
+separately. Type `flash` to confirm the displayed `dd` command. After a successful
+`cmp` read-back, run `sudo systemctl reboot` when ready.
+
+For a manual update, verify the image fits without overlapping partition table
+metadata or a partition, and verify the target eMMC device before writing:
+
+```sh
+IMAGE=artifacts/u-boot-rockchip-ts433.bin  # or u-boot-rockchip-ts233.bin
+EMMC=/dev/mmcblk0  # verified whole eMMC device, not p1, boot0, or boot1
+BYTES=$(stat -Lc %s "$IMAGE") && [ "$BYTES" -gt 0 ] &&
+  sudo dd if="$IMAGE" of="$EMMC" bs=512 seek=64 conv=notrunc,fsync &&
+  sudo cmp -n "$BYTES" "$IMAGE" "$EMMC" 0 32768
+```
+
+Reboot only if the write and read-back check succeed.
+
+### Checking the installed version
+
+On a running system, read the U-Boot version from the device tree:
+
+```sh
+cat /proc/device-tree/chosen/u-boot,version; echo
+```
+
+The output combines the upstream U-Boot release with the builder release tag. For release `26.08.0`, for example:
+
+```text
+2026.07-builder-26.08.0
+```
+
+Development builds include the commit count and abbreviated commit, for example
+`2026.07-builder-26.08.0-2-g9930cd2`. Builds with uncommitted builder changes
+also end in `-dirty`.
+
+The full builder commit is stored separately in U-Boot's build tag and appears
+in the boot banner and the U-Boot `version` command:
+
+```text
+U-Boot 2026.07-builder-26.08.0 (...), Build: 159b381c9f0e1201c9fee364881aa360b77f7494
+```
+
+The release bundle uses the same builder version, for example
+`qnap-ts233-ts433-bootloader-26.08.0.zip`.
+
+## Distro-specific documentation
+
+For end-to-end TS-433 OS installation guides, see also:
+
+- Debian: https://wiki.debian.org/InstallingDebianOn/Qnap/TS-433
+- Gentoo: https://wiki.gentoo.org/wiki/QNAP_TS-433
+- NixOS: https://github.com/dbast/nix-config
+
+Or follow the instructions in the [debian](debian/) folder for an SSH-based Debian Trixie network installer.
+
+## Building
+
+The build produces `u-boot-rockchip-ts233.bin`, `u-boot-rockchip-ts433.bin`, and
+a shared SPL loader for `rkdeveloptool`. Both models use the
+`qnap-ts433-rk3568_defconfig`. The builder selects the device tree for each
+model, and U-Boot can pass it to Linux at boot.
+
+Build inputs:
+
+- U-Boot (GPL-2.0) as a submodule
+- Trusted Firmware-A (BSD-3-Clause) as a submodule
+- Rockchip rkbin firmware blobs (proprietary, redistributable)
+- A pinned Debian-based Docker build environment
+
+> [!NOTE]
+> This project intentionally uses newer rkbin DDR training firmware blobs than those referenced in the official U-Boot TS-433 documentation. It also integrates a self-built Trusted Firmware-A (BL31) instead of the proprietary rkbin version.
 
 ### Local build (requires Docker)
 
@@ -221,80 +336,6 @@ used at boot.
 GitHub Code Scanning runs Grype against the SBOM and CodeQL against the
 repository's Python on every pull request, every push to `main`, and monthly.
 
-## Flashing
-
-### Maskrom
-
-With the NAS in maskrom mode and `rkdeveloptool` installed on a host, select its model and flash the matching image:
-
-```sh
-cd artifacts/
-MODEL=ts433                                         # or ts233
-rkdeveloptool db rk356x_loader_v1.*.bin             # USB/maskrom loader (from rkbin)
-rkdeveloptool wl 64 "u-boot-rockchip-${MODEL}.bin"  # write U-Boot to eMMC at sector 64
-rkdeveloptool rd                                    # reset
-```
-
-See above links for the maskrom jumper procedure.
-
-### Updating from Linux
-
-If the NAS already boots this project's U-Boot, run `flash.sh` from the
-[verified release bundle](#release-verification) on the NAS. Back up the bootloader
-and have maskrom recovery ready before flashing. Verify that the image fits from
-sector 64 (32 KiB) without overlapping GPT metadata or a partition.
-
-```sh
-cd artifacts
-sudo ./flash.sh
-```
-
-The script detects the NAS model, shows both versions, and refuses older release
-tags. It checks the target against Linux's partition map; verify GPT metadata
-separately. Type `flash` to confirm the displayed `dd` command. After a successful
-`cmp` read-back, run `sudo systemctl reboot` when ready.
-
-For a manual update, verify the image fits without overlapping partition table
-metadata or a partition, and verify the target eMMC device before writing:
-
-```sh
-IMAGE=artifacts/u-boot-rockchip-ts433.bin  # or u-boot-rockchip-ts233.bin
-EMMC=/dev/mmcblk0  # verified whole eMMC device, not p1, boot0, or boot1
-BYTES=$(stat -Lc %s "$IMAGE") && [ "$BYTES" -gt 0 ] &&
-  sudo dd if="$IMAGE" of="$EMMC" bs=512 seek=64 conv=notrunc,fsync &&
-  sudo cmp -n "$BYTES" "$IMAGE" "$EMMC" 0 32768
-```
-
-Reboot only if the write and read-back check succeed.
-
-### Checking the installed version
-
-On a running system, read the U-Boot version from the device tree:
-
-```sh
-cat /proc/device-tree/chosen/u-boot,version; echo
-```
-
-The output combines the upstream U-Boot release with the builder release tag. For release `26.08.0`, for example:
-
-```text
-2026.07-builder-26.08.0
-```
-
-Development builds include the commit count and abbreviated commit, for example
-`2026.07-builder-26.08.0-2-g9930cd2`. Builds with uncommitted builder changes
-also end in `-dirty`.
-
-The full builder commit is stored separately in U-Boot's build tag and appears
-in the boot banner and the U-Boot `version` command:
-
-```text
-U-Boot 2026.07-builder-26.08.0 (...), Build: 159b381c9f0e1201c9fee364881aa360b77f7494
-```
-
-The release bundle uses the same builder version, for example
-`qnap-ts233-ts433-bootloader-26.08.0.zip`.
-
 ## Reproducibility
 
 This project aims for reproducible U-Boot and Trusted Firmware builds via:
@@ -313,15 +354,14 @@ This project aims for reproducible U-Boot and Trusted Firmware builds via:
   make freshness DRAND_BEACON="$(unzip -p "$BUNDLE" DRAND.json | jq -c '{round, randomness, signature}')"
   ```
 
-## Distro-specific documentation
+## Prior work and acknowledgements
 
-For end-to-end TS-433 OS installation guides, see also:
+[Heiko Stübner](https://github.com/mmind) upstreamed support for the RK3568-based
+QNAP TS-233 and TS-433 in the Linux kernel and U-Boot, making it possible to run
+mainline software instead of the vendor firmware.
 
-- Debian: https://wiki.debian.org/InstallingDebianOn/Qnap/TS-433
-- Gentoo: https://wiki.gentoo.org/wiki/QNAP_TS-433
-- NixOS: https://github.com/dbast/nix-config
-
-Or follow the instructions in the [debian](debian/) folder for an SSH-based Debian Trixie network installer.
+- [Chemnitzer Linux-Tage 2025 talk slides](https://chemnitzer.linux-tage.de/2025/media/programm/folien/183.pdf)
+- [Official U-Boot TS-433 board documentation](https://docs.u-boot.org/en/stable/board/qnap/ts433.html)
 
 ## TODO
 
