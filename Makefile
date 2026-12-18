@@ -138,7 +138,7 @@ build-u-boot:
 	    done \
 	  '
 	mkdir -p $(ARTIFACTS_DIR)
-	rm -f $(ARTIFACTS_DIR)/sbom.cdx.json
+	rm -f $(ARTIFACTS_DIR)/sbom.cdx.json $(ARTIFACTS_DIR)/uboot.release
 	cp $(UBOOT_DIR)/u-boot-rockchip-*.b* $(ARTIFACTS_DIR)/
 
 build-u-boot-tf-a:
@@ -168,7 +168,7 @@ build-u-boot-tf-a:
 	    done \
 	  '
 	mkdir -p $(ARTIFACTS_DIR)
-	cp $(UBOOT_DIR)/u-boot-rockchip-*.b* "$(BUILD_SBOM)" $(ARTIFACTS_DIR)/
+	cp $(UBOOT_DIR)/u-boot-rockchip-*.b* $(UBOOT_DIR)/include/config/uboot.release "$(BUILD_SBOM)" $(ARTIFACTS_DIR)/
 
 define NAR_HASH_FUNCTION
 nar_hash() ( \
@@ -323,12 +323,13 @@ package:
 	jq -e --arg version "$(VERSION)" \
 	  '.metadata.component | .type == "firmware" and .version == $$version' \
 	  $(ARTIFACTS_DIR)/sbom.cdx.json >/dev/null || { echo "Rebuild firmware for $(VERSION) before packaging" >&2; exit 1; }
+	version_file=$(ARTIFACTS_DIR)/uboot.release; \
+	[[ -s "$$version_file" && "$$(<"$$version_file")" == *-builder-"$(VERSION)" ]] || { echo "Rebuild firmware for $(VERSION) before packaging" >&2; exit 1; }
 	for model in $(QNAP_MODELS); do \
 	  image=$(ARTIFACTS_DIR)/u-boot-rockchip-$$model.bin; \
 	  test -s "$$image" && test -s "$$image.sha256" || { echo "Missing $$image or its checksum" >&2; exit 1; }; \
 	done
-	sed 's/^bundle_version=.*/bundle_version="$(VERSION)"/' scripts/flash.sh > $(ARTIFACTS_DIR)/flash.sh
-	chmod 755 $(ARTIFACTS_DIR)/flash.sh
+	install -m 755 scripts/flash.sh $(ARTIFACTS_DIR)/flash.sh
 	install -m 755 scripts/populate-recover.sh $(ARTIFACTS_DIR)/populate-recover.sh
 	mkdir -p $(DIST_DIR)
 	rm -f $(ZIP_PATH)

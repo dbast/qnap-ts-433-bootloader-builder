@@ -2,7 +2,6 @@
 # Update the existing U-Boot installation from an extracted release ZIP.
 set -eu
 
-bundle_version='' # Set by make package.
 emmc=/dev/mmcblk0
 disk=/sys/block/mmcblk0
 dt=/proc/device-tree
@@ -11,9 +10,12 @@ fail() {
 	printf 'flash.sh: %s\n' "$*" >&2; exit 1
 }
 
-[ -n "$bundle_version" ] || fail 'use flash.sh from the release ZIP'
-[ "$(id -u)" -eq 0 ] || fail 'run sudo ./flash.sh'
 cd "$(dirname "$0")"
+if [ ! -s uboot.release ] || ! IFS= read -r bundle_uboot_version <uboot.release; then
+	fail 'use flash.sh from the release ZIP'
+fi
+bundle_version=${bundle_uboot_version#*-builder-}
+[ "$(id -u)" -eq 0 ] || fail 'run sudo ./flash.sh'
 
 model=$(dmesg 2>/dev/null | sed -n 's/.*Machine model: //p')
 if [ -z "$model" ] && [ -r "$dt/model" ]; then
@@ -26,7 +28,7 @@ case "$model" in
 esac
 image="u-boot-rockchip-$board.bin"
 current=$(tr -d '\000' 2>/dev/null <"$dt/chosen/u-boot,version") || current=
-printf 'Device: %s\nRunning U-Boot: %s\nBundle builder version: %s\n' "$model" "${current:-unknown}" "$bundle_version"
+printf 'Device: %s\nRunning U-Boot: %s\nNew U-Boot:     %s\n' "$model" "${current:-unknown}" "$bundle_uboot_version"
 case "$current" in
 *-builder-?*) installed=${current#*-builder-} ;;
 *) fail "running U-Boot is not recognized as a build from this project" ;;
@@ -67,4 +69,5 @@ if ! IFS= read -r answer || [ "$answer" != flash ]; then
 fi
 dd if="$image" of="$emmc" bs=512 seek=64 conv=notrunc,fsync || fail 'write failed; do not reboot'
 cmp -n "$bytes" "$image" "$emmc" 0 32768 || fail 'read-back failed; do not reboot'
-printf 'Write verified. Reboot when ready with: sudo systemctl reboot\n'
+printf 'Write verified. U-Boot %s is ready for the next boot.\n' "$bundle_uboot_version"
+printf 'Reboot when ready with: sudo systemctl reboot\n'
