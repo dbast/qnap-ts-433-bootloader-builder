@@ -7,6 +7,7 @@ ATF_PLAT := rk3568
 ATF_BUILD_DIR := $(ATF_DIR)/build/$(ATF_PLAT)/release
 ATF_BL31 := $(ATF_BUILD_DIR)/bl31/bl31.elf
 QNAP_MODELS := ts233 ts433
+UBOOT_RECOVERY_ENV := /src/u-boot-recovery.env
 
 DOCKER_IMAGE := qnap-ts233-ts433-uboot-builder:latest
 # renovate: datasource=docker depName=debian versioning=regex:^trixie-(?<major>\d{4})(?<minor>\d{2})(?<patch>\d{2})-slim$
@@ -119,20 +120,21 @@ build-u-boot:
 	  -v $$PWD:/src \
 	  -e SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) \
 	  $(DOCKER_IMAGE) \
-	  bash -exc '\
+	  bash -o pipefail -exc '\
 	    cd $(UBOOT_DIR) && \
 	    export BL31=../$(RKBIN_DIR)/bin/rk35/rk3568_bl31_v1.46.elf && \
 	    export ROCKCHIP_TPL=../$(STAGED_DDR_BIN) && \
 	    for model in $(QNAP_MODELS); do \
 	      make qnap-ts433-rk3568_defconfig && \
+	      scripts/kconfig/merge_config.sh .config ../u-boot-recovery.config && \
 	      scripts/config --set-str DEFAULT_DEVICE_TREE "rockchip/rk3568-qnap-$${model}" && \
 	      scripts/config --set-str DEFAULT_FDT_FILE "rockchip/rk3568-qnap-$${model}.dtb" && \
 	      scripts/config --set-str OF_LIST "rockchip/rk3568-qnap-$${model}" && \
 	      scripts/config --set-str SPL_OF_LIST "rockchip/rk3568-qnap-$${model}" && \
 	      make olddefconfig && \
-	      make LOCALVERSION=-builder-$(VERSION) BUILD_TAG=$(BUILD_COMMIT) && \
+	      make ENV_FILE=$(UBOOT_RECOVERY_ENV) LOCALVERSION=-builder-$(VERSION) BUILD_TAG=$(BUILD_COMMIT) && \
 	      mv u-boot-rockchip.bin "u-boot-rockchip-$${model}.bin" && \
-	      sha256sum "u-boot-rockchip-$${model}.bin" | tee "u-boot-rockchip-$${model}.bin.sha256"; \
+	      sha256sum "u-boot-rockchip-$${model}.bin" | tee "u-boot-rockchip-$${model}.bin.sha256" || exit; \
 	    done \
 	  '
 	mkdir -p $(ARTIFACTS_DIR)
@@ -153,13 +155,13 @@ build-u-boot-tf-a:
 	    export ROCKCHIP_TPL=../$(STAGED_DDR_BIN) && \
 	    for model in $(QNAP_MODELS); do \
 	      make qnap-ts433-rk3568_defconfig && \
-	      scripts/kconfig/merge_config.sh .config ../u-boot-upstream-tf-a.config && \
+	      scripts/kconfig/merge_config.sh .config ../u-boot-upstream-tf-a.config ../u-boot-recovery.config && \
 	      scripts/config --set-str DEFAULT_DEVICE_TREE "rockchip/rk3568-qnap-$${model}" && \
 	      scripts/config --set-str DEFAULT_FDT_FILE "rockchip/rk3568-qnap-$${model}.dtb" && \
 	      scripts/config --set-str OF_LIST "rockchip/rk3568-qnap-$${model}" && \
 	      scripts/config --set-str SPL_OF_LIST "rockchip/rk3568-qnap-$${model}" && \
 	      make olddefconfig && \
-	      make LOCALVERSION=-builder-$(VERSION) BUILD_TAG=$(BUILD_COMMIT) && \
+	      make ENV_FILE=$(UBOOT_RECOVERY_ENV) LOCALVERSION=-builder-$(VERSION) BUILD_TAG=$(BUILD_COMMIT) && \
 	      python3 ../sbom.py embed u-boot-rockchip.bin "../$(BUILD_SBOM)" && \
 	      mv u-boot-rockchip.bin "u-boot-rockchip-$${model}.bin" && \
 	      sha256sum "u-boot-rockchip-$${model}.bin" | tee "u-boot-rockchip-$${model}.bin.sha256" || exit; \
