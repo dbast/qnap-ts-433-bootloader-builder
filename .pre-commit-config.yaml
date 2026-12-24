@@ -72,6 +72,12 @@ repos:
         args: [--no-progress, --persona=auditor, --fix]
   - repo: local
     hooks:
+      - id: kexec-boot-tests
+        name: run kexec-boot.py unit tests
+        entry: python3 scripts/kexec-boot.py --self-test
+        language: system
+        pass_filenames: false
+        files: ^scripts/kexec-boot\.py$
       - id: grml-pin
         name: update Grml ISO SHA-256 pin
         entry: python3 scripts/update-grml-pin.py

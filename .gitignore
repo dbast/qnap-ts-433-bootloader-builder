@@ -2,6 +2,7 @@ artifacts
 dist
 .build
 tmp
+__pycache__/
 
 # macos
 # General

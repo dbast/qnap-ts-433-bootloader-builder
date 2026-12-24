@@ -74,7 +74,7 @@ does not hide `extlinux.conf` from a normal U-Boot scan.
 ### Populate a Grml recovery partition
 
 The [signed release ZIP](#release-verification) includes
-[`populate-recover.sh`](scripts/populate-recover.sh) for installing Grml Small ARM64
+`populate-recover.sh` for installing Grml Small ARM64
 with key-only SSH. Mount an existing GPT partition named `recover` on an
 internal disk or USB stick, then run:
 
@@ -86,6 +86,47 @@ Unmount the partition and boot with **Copy** for internal recovery or
 **Reset** for USB. Grml uses DHCP on the connected Ethernet port. Look for
 its lease (default hostname `grml`) and SSH to that IP as `grml`. See the
 script header for prerequisites, HTTPS key sources, and folder-mode testing.
+
+From Grml, use `kexec-boot` to select a Linux entry in the installed system's
+`extlinux.conf` over SSH without going through U-Boot's serial menu. Mount the
+boot partition, then run:
+
+```sh
+sudo kexec-boot /mnt/boot/extlinux/extlinux.conf            # pick a label
+sudo kexec-boot /mnt/boot/extlinux/extlinux.conf linux      # by LABEL name
+sudo kexec-boot /mnt/boot/extlinux/extlinux.conf 1          # by index (0 = first)
+```
+
+Entries can use `LINUX` or `KERNEL`, `APPEND`, one initrd (`INITRD` or `initrd=`
+in `APPEND`), and an explicit `FDT` file. If an entry uses `FDTDIR`, specify the
+board's DTB with `FDT` as well. Device tree overlays and `LOCALBOOT` are
+unsupported. Relative paths start at the config directory. Absolute paths
+start at the boot partition root, which defaults to the parent of the config
+directory. If the config is at `/mnt/system/boot/extlinux/extlinux.conf` on
+the partition mounted at `/mnt/system`, pass `--boot-root /mnt/system`.
+
+Use `--dry-run` or run without root to preview the exact commands without
+loading a kernel. Use `--append-extra` to pass extra kernel parameters.
+
+**RK3568 caveat:** On the TS-433, PCIe MSI errors after kexec can leave the
+Realtek Ethernet port unusable. The helper appends `pci=nomsi` by default to
+work around this. Use `--no-nomsi` to disable the workaround. The helper does
+not change `extlinux.conf` or affect normal boots through U-Boot.
+
+To boot into Grml from the installed system, use `kexec-boot.py` from the
+extracted release ZIP. The installed system needs Python 3, kexec-tools,
+and systemd:
+
+```sh
+sudo mkdir -p /mnt/recover
+sudo mount /dev/disk/by-partlabel/recover /mnt/recover
+sudo ./kexec-boot.py /mnt/recover/extlinux/extlinux.conf grml
+```
+
+`systemctl kexec` shuts down the installed system before starting Grml. For
+remote filesystem repair, reconnect over SSH, verify that the target
+filesystem is unmounted, then run `fsck`. Reboot via U-Boot or use `kexec-boot`
+to return to the installed system.
 
 ### Updating from Linux
 

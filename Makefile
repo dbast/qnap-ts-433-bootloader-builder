@@ -331,6 +331,8 @@ package:
 	done
 	install -m 755 scripts/flash.sh $(ARTIFACTS_DIR)/flash.sh
 	install -m 755 scripts/populate-recover.sh $(ARTIFACTS_DIR)/populate-recover.sh
+	install -m 755 scripts/kexec-boot.py $(ARTIFACTS_DIR)/kexec-boot.py
+	install -m 644 README.md $(ARTIFACTS_DIR)/README.md
 	mkdir -p $(DIST_DIR)
 	rm -f $(ZIP_PATH)
 	find $(ARTIFACTS_DIR) -type f -exec touch -t $(TOUCH_TS) {} +
