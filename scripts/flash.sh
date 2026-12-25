@@ -1,5 +1,7 @@
 #!/bin/sh
 # Update the existing U-Boot installation from an extracted release ZIP.
+# With --verify-only, only compare the on-eMMC U-Boot against the bundled image
+# (nothing in the flashed region changes at runtime, so they must match).
 set -eu
 
 emmc=/dev/mmcblk0
@@ -9,6 +11,20 @@ dt=/proc/device-tree
 fail() {
 	printf 'flash.sh: %s\n' "$*" >&2; exit 1
 }
+
+verify=false
+case "${1:-}" in
+'') ;;
+--verify-only) verify=true ;;
+-h | --help)
+	printf 'Usage: %s [--verify-only]\n' "$0"
+	printf '  (no args)       update the on-eMMC U-Boot to the bundled image (asks to confirm)\n'
+	printf '  --verify-only   compare the on-eMMC U-Boot with the bundled image, no write\n'
+	printf '                  exit 0 ok, 2 checksum mismatch, 3 reboot pending, 4 both differ\n'
+	exit 0
+	;;
+*) fail "unknown argument: $1 (try --help)" ;;
+esac
 
 cd "$(dirname "$0")"
 if [ ! -s uboot.release ] || ! IFS= read -r bundle_uboot_version <uboot.release; then
@@ -33,19 +49,24 @@ case "$current" in
 *-builder-?*) installed=${current#*-builder-} ;;
 *) fail "running U-Boot is not recognized as a build from this project" ;;
 esac
-if [ "$installed" = "$bundle_version" ] && [ "$bundle_version" = "${bundle_version%-dirty}" ]; then
-	printf 'Already running this builder version.\n'
-	exit 0
+if ! $verify; then
+	if [ "$installed" = "$bundle_version" ] && [ "$bundle_version" = "${bundle_version%-dirty}" ]; then
+		printf 'Already running this builder version.\n'
+		exit 0
+	fi
+	case "$installed:$bundle_version" in
+	*[!0-9.:]*) printf 'Check update direction manually for development builds.\n' ;;
+	*)
+		newest=$(printf '%s\n' "$installed" "$bundle_version" | LC_ALL=C sort -V | tail -n 1)
+		[ "$newest" = "$bundle_version" ] || fail 'bundle is older than the running release'
+		;;
+	esac
 fi
-case "$installed:$bundle_version" in
-*[!0-9.:]*) printf 'Check update direction manually for development builds.\n' ;;
-*)
-	newest=$(printf '%s\n' "$installed" "$bundle_version" | LC_ALL=C sort -V | tail -n 1)
-	[ "$newest" = "$bundle_version" ] || fail 'bundle is older than the running release'
-	;;
-esac
 
 [ -f "$image" ] && bytes=$(stat -Lc %s "$image") && [ "$bytes" -gt 0 ] || fail "missing or empty image: $image"
+[ -f "$image.sha256" ] || fail "missing checksum file: $image.sha256"
+expected=$(awk '{print $1}' "$image.sha256")
+[ "$(sha256sum <"$image" | awk '{print $1}')" = "$expected" ] || fail "checksum mismatch: $image (corrupt download or extraction?)"
 [ -b "$emmc" ] && [ "$(cat "$disk/device/type")" = MMC ] || fail "$emmc is not eMMC"
 case $(readlink -f "$disk/device") in
 */fe310000.mmc/mmc_host/*) ;;
@@ -58,6 +79,29 @@ for start in "$disk"/mmcblk0p*/start; do
 	[ -e "$start" ] || continue
 	[ "$end" -le "$(cat "$start")" ] || fail 'image would overlap an eMMC partition'
 done
+
+if $verify; then
+	# Exit codes: 0 = version and checksum match, 2 = version matches but
+	# checksum differs (corrupted or manipulated), 3 = checksum matches but
+	# version differs (flash done, reboot pending), 4 = both differ.
+	on_emmc=$(dd if="$emmc" bs=512 skip=64 status=none | head -c "$bytes" | sha256sum | awk '{print $1}')
+	printf 'SHA-256 bundle: %s\nSHA-256 eMMC:   %s\n' "$expected" "$on_emmc"
+	hash_ok=false version_ok=false
+	[ "$on_emmc" = "$expected" ] && hash_ok=true
+	[ "$current" = "$bundle_uboot_version" ] && version_ok=true
+	if $hash_ok && $version_ok; then
+		printf 'Verified: on-eMMC U-Boot matches the bundle and is running.\n'
+		exit 0
+	elif $version_ok; then
+		printf '%s\n' 'flash.sh: version matches but on-eMMC checksum differs: corrupted or manipulated' >&2
+		exit 2
+	elif $hash_ok; then
+		printf 'Checksum matches; running version is %s. Reboot to run the verified U-Boot.\n' "${current:-unknown}"
+		exit 3
+	fi
+	printf '%s\n' "flash.sh: version and checksum differ: version mismatch or corruption (running: ${current:-unknown}, bundle: $bundle_uboot_version)" >&2
+	exit 4
+fi
 
 printf '\nWrite %s bytes with:\n  dd if=%s of=%s bs=512 seek=64 conv=notrunc,fsync\n\n' "$bytes" "$image" "$emmc"
 printf 'Verify there is no overlap with GPT metadata. Back up U-Boot and prepare maskrom recovery.\n'

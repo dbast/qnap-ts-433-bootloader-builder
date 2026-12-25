@@ -146,6 +146,24 @@ U-Boot 2026.07-builder-26.08.0 (...), Build: 159b381c9f0e1201c9fee364881aa360b77
 The release bundle uses the same builder version, for example
 `qnap-ts233-ts433-bootloader-26.08.0.zip`.
 
+### Checking integrity
+
+Nothing writes to the flashed region at runtime (no environment storage, no
+persisted DDR training), so the on-eMMC bytes must always match the release
+image. To check for corruption or manipulation without flashing, run from the
+verified release bundle:
+
+```sh
+sudo ./flash.sh --verify-only
+```
+
+The script first validates the bundled image against its bundled SHA-256
+checksum and then compares that checksum against the hash of the on-eMMC
+region, so verification does not depend on trusting the local image copy.
+Exit codes: 0 = version and checksum match, 2 = version matches but checksum
+differs (corrupted or manipulated), 3 = checksum matches but running version
+differs (reboot pending), 4 = both differ.
+
 ## Distro-specific documentation
 
 For end-to-end TS-433 OS installation guides, see also:
