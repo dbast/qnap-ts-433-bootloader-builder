@@ -44,7 +44,7 @@ case "$model" in
 esac
 image="u-boot-rockchip-$board.bin"
 current=$(tr -d '\000' 2>/dev/null <"$dt/chosen/u-boot,version") || current=
-printf 'Device: %s\nRunning U-Boot: %s\nNew U-Boot:     %s\n' "$model" "${current:-unknown}" "$bundle_uboot_version"
+$verify || printf 'Device: %s\nRunning U-Boot: %s\nNew U-Boot:     %s\n' "$model" "${current:-unknown}" "$bundle_uboot_version"
 case "$current" in
 *-builder-?*) installed=${current#*-builder-} ;;
 *) fail "running U-Boot is not recognized as a build from this project" ;;
@@ -84,22 +84,31 @@ if $verify; then
 	# Exit codes: 0 = version and checksum match, 2 = version matches but
 	# checksum differs (corrupted or manipulated), 3 = checksum matches but
 	# version differs (flash done, reboot pending), 4 = both differ.
-	on_emmc=$(dd if="$emmc" bs=512 skip=64 status=none | head -c "$bytes" | sha256sum | awk '{print $1}')
-	printf 'SHA-256 bundle: %s\nSHA-256 eMMC:   %s\n' "$expected" "$on_emmc"
+	# Read exactly $bytes via one full block; a head -c pipe would close
+	# early and make dd report a harmless but noisy SIGPIPE error. Hash a
+	# temp file so a read error is an I/O failure, not a hash mismatch.
+	tmp=$(mktemp) || fail 'cannot create temp file'
+	if ! dd if="$emmc" of="$tmp" bs="$bytes" count=1 skip=32768 iflag=fullblock,skip_bytes status=none ||
+		[ "$(stat -Lc %s "$tmp")" != "$bytes" ]; then
+		rm -f "$tmp"
+		fail "cannot read U-Boot region from $emmc"
+	fi
+	on_emmc=$(sha256sum <"$tmp" | awk '{print $1}')
+	rm -f "$tmp"
 	hash_ok=false version_ok=false
 	[ "$on_emmc" = "$expected" ] && hash_ok=true
 	[ "$current" = "$bundle_uboot_version" ] && version_ok=true
 	if $hash_ok && $version_ok; then
-		printf 'Verified: on-eMMC U-Boot matches the bundle and is running.\n'
+		printf 'U-Boot: verified (%s)\n' "$bundle_uboot_version"
 		exit 0
 	elif $version_ok; then
-		printf '%s\n' 'flash.sh: version matches but on-eMMC checksum differs: corrupted or manipulated' >&2
+		printf 'U-Boot: corrupted or manipulated (running %s, checksum mismatch)\n' "$bundle_uboot_version" >&2
 		exit 2
 	elif $hash_ok; then
-		printf 'Checksum matches; running version is %s. Reboot to run the verified U-Boot.\n' "${current:-unknown}"
+		printf 'U-Boot: reboot required (%s verified on eMMC, running %s)\n' "$bundle_uboot_version" "${current:-unknown}"
 		exit 3
 	fi
-	printf '%s\n' "flash.sh: version and checksum differ: version mismatch or corruption (running: ${current:-unknown}, bundle: $bundle_uboot_version)" >&2
+	printf 'U-Boot: mismatch (running %s, bundle %s)\n' "${current:-unknown}" "$bundle_uboot_version" >&2
 	exit 4
 fi
 
