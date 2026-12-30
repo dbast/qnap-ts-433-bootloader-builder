@@ -14,9 +14,12 @@
 # Folder mode skips partition validation and omits PARTUUID from the boot menu.
 #
 # The installer verifies the pinned Grml Small ARM64 ISO from download.grml.org
-# and writes extlinux.conf and a local SSH setup hook. Grml uses the device tree
-# provided by U-Boot. Rerun from a newer verified ZIP to update Grml independently
-# of U-Boot. An extlinux.conf not created by this installer is left alone.
+# and writes extlinux.conf and a local SSH setup hook. The hook also installs
+# kexec-boot.py (next to this script) as /usr/local/bin/kexec-boot in the
+# live system, for booting the installed system from Grml via kexec. Grml
+# uses the device tree provided by U-Boot. Rerun from a newer verified ZIP to
+# update Grml independently of U-Boot. An extlinux.conf not created by this
+# installer is left alone.
 #
 # Grml handles DHCP on all detected ports. SSH as grml at the DHCP address
 # (default hostname: grml). Password and root SSH login are disabled. Grml
@@ -44,7 +47,7 @@ fetch() {
 
 check() {
 	local device header tool missing='' hint=''
-	local tools=(bsdtar cat chmod curl find mkdir mktemp mv rm sed sha256sum ssh-keygen)
+	local tools=(bsdtar cat chmod cp curl find mkdir mktemp mv rm sed sha256sum ssh-keygen)
 	printf 'Checking recovery target: %s\n' "$1"
 	if [[ $no_label_check == false ]]; then
 		tools+=(blkid findmnt sync)
@@ -56,6 +59,7 @@ check() {
 		[[ " $missing " != *' bsdtar '* ]] || hint=$'\nOn Debian, install bsdtar with: sudo apt install libarchive-tools'
 		fail "missing required commands: $missing$hint"
 	fi
+	[[ -f $script_dir/kexec-boot.py ]] || fail "kexec-boot.py missing next to $0"
 	CDPATH='' cd -P -- "$1/." || fail 'target directory does not exist'
 	[[ $PWD != / ]] || fail 'refusing to install to /'
 	if [[ $no_label_check == false ]]; then
@@ -108,6 +112,7 @@ extract() {
 	local file
 	echo 'Extracting the Grml boot files and live filesystem...'
 	payload=$(mktemp -d qnap-grml.XXXXXXXX)
+	chmod 755 "$payload" # mktemp -d creates 0700; the payload must stay readable
 	mkdir -p "$payload/"{"$boot_dir","$live_dir",conf}
 	for file in "$boot_dir/"{vmlinuz,initrd.img} "$live_dir/"{filesystem.module,grml-small-arm64.squashfs} conf/bootid.txt; do
 		bsdtar -xOf "$work/grml.iso" "$file" >"$payload/$file"
@@ -120,6 +125,7 @@ create_config() {
 	boot_id=$(<"$payload/conf/bootid.txt")
 	media=${partuuid:+live-media=/dev/disk/by-partuuid/$partuuid }
 	cat "$work/authorized_keys" >"$payload/authorized_keys"
+	cp "$script_dir/kexec-boot.py" "$payload/kexec-boot.py"
 	cat >"$payload/setup-ssh.sh" <<'EOF'
 #!/bin/sh
 set -eu
@@ -134,6 +140,8 @@ KbdInteractiveAuthentication no
 AllowUsers grml
 CONFIG
 systemctl start ssh.service
+install -m 755 "${0%/*}/kexec-boot.py" /usr/local/bin/kexec-boot ||
+	printf 'Warning: could not install kexec-boot\n' >&2
 EOF
 	chmod +x "$payload/setup-ssh.sh"
 
@@ -176,6 +184,7 @@ cleanup() {
 }
 
 main() {
+	script_dir=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd) || fail 'cannot locate script directory'
 	no_label_check=false
 	if [[ ${1:-} == --no-label-check ]]; then
 		no_label_check=true
