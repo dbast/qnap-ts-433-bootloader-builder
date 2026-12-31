@@ -7,8 +7,10 @@
 [![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#release-verification)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX%201.6-6f42c1)](sbom.cdx.json)
 
-Reproducible U-Boot images for the QNAP TS-233 and TS-433, with USB boot and
-button shortcuts for recovery.
+Reproducible U-Boot images for the QNAP TS-233 and TS-433. Boot installed
+Linux from eMMC or SATA, or use the buttons to boot a USB installer or an
+internal recovery partition. With Grml set up for recovery, you can switch
+between recovery and installed Linux over SSH using `kexec`.
 
 ## Usage
 
@@ -22,7 +24,7 @@ button shortcuts for recovery.
    install the image matching your NAS model.
 1. **Boot an ARM64 installer from USB.** Use a bootable stick, such as one
    written with a Grml or NixOS installer ISO. No button is needed if no earlier
-   boot target succeeds. Hold **Reset** at power-on to force a USB-only scan
+   boot target succeeds. Hold **Reset** at startup to force a USB-only scan
    if another target takes precedence. See the [OS installation guides](#distro-specific-documentation).
 
 ### Flashing
@@ -48,7 +50,7 @@ rkdeveloptool rd                                    # reset
 
 ### Recovery boot buttons
 
-| At power-on    | Boot action                                                        |
+| At startup     | Boot action                                                        |
 | -------------- | ------------------------------------------------------------------ |
 | Neither button | Normal boot.                                                       |
 | Hold **Reset** | Scan all USB storage for a bootable device.                        |
@@ -70,6 +72,33 @@ its own kernel and any required initrd and device tree. The OS or installer
 provisions these files; the firmware uses stock U-Boot commands.
 Keep the installed OS first in the normal boot order: the name `recover`
 does not hide `extlinux.conf` from a normal U-Boot scan.
+
+### Boot and recovery paths
+
+With this project's U-Boot installed, hold [Reset or Copy](#recovery-boot-buttons)
+during startup to choose a one-time boot path. This example uses Grml for recovery.
+
+```mermaid
+flowchart TD
+    start(["Power button or reboot"]) --> boot["U-Boot checks buttons"]
+    boot -->|Copy Button| recover["Scan for internal recover partition with extlinux.conf"]
+    boot -->|Reset Button| usb["Reduced scan:<br/>USB media only"]
+    boot -->|No button| normal["Normal boot order scan:<br/>eMMC, SATA, USB"]
+    recover --> recovery_linux["Recovery Linux<br/>e.g. GRML"]
+    normal --> linux["Installed Linux<br/>on eMMC/SATA"]
+    normal -->|If no earlier target boots| installer["OS installers or live Linux<br/>(on USB)"]
+    usb --> installer
+    linux <-.->|SSH + kexec| recovery_linux
+```
+
+Normal boot can try the EFI boot manager before the storage scan and network
+boot after it. The scan can also find a bootable recovery partition. If U-Boot
+presents an `extlinux.conf` menu, use the serial console to select an entry.
+
+The dashed link shows [switching over SSH with `kexec`](#populate-a-grml-recovery-partition).
+Connect to the running system and select an `extlinux.conf` entry to start
+the next kernel directly. A regular reboot returns to U-Boot and checks the
+buttons again.
 
 ### Populate a Grml recovery partition
 
